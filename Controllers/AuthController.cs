@@ -1,6 +1,7 @@
 using JwtAuth.DTOs;
 using JwtAuth.Entities;
 using JwtAuth.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace JwtAuth.Controllers;
@@ -26,7 +27,7 @@ public class AuthController(IAuthService authService) : ControllerBase
     [HttpPost("login")]
     public async Task<ActionResult<string>> Login(UserDto request)
     {
-        var token =  await authService.LoginAsync(request);
+        var token = await authService.LoginAsync(request);
         if (token is null)
         {
             return BadRequest("Invalid username or password");
@@ -34,4 +35,20 @@ public class AuthController(IAuthService authService) : ControllerBase
 
         return Ok(token);
     }
+
+
+    [Authorize]
+    [HttpGet]
+    public IActionResult AuthenticatedEndpoint()
+    {
+        return Ok("You are authenticated!");
+    }
+
+    [Authorize(Roles = "Admin")]
+    [HttpGet("admin")]
+    public IActionResult AdminOnlyEndpoint()
+    {
+        return Ok("You are an admin!");
+    }
+
 }
