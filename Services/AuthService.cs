@@ -1,5 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using JwtAuth.Data;
 using JwtAuth.DTOs;
@@ -34,7 +35,7 @@ public class AuthService(AppDbContext context, IConfiguration configuration) : I
         return user;
     }
 
-    public async Task<string?> LoginAsync(UserDto request)
+    public async Task<TokenResponseDto?> LoginAsync(UserDto request)
     {
         var user = await context.Users.FirstOrDefaultAsync(u => u.Username == request.Username);
         if (user is null)
@@ -49,8 +50,18 @@ public class AuthService(AppDbContext context, IConfiguration configuration) : I
         {
             return null;
         }
-        string token = GenerateJwtToken(user);
-        return token;
+
+        TokenResponseDto response = await CreateTokenResponseDto(user);
+        return response;
+    }
+
+    private async Task<TokenResponseDto> CreateTokenResponseDto(User user)
+    {
+        return new TokenResponseDto()
+        {
+            AccessToken = GenerateJwtToken(user),
+            RefreshToken = await GenerateAndSaveRefreshToken(user)
+        };
     }
 
     private string GenerateJwtToken(User user)
@@ -75,5 +86,44 @@ public class AuthService(AppDbContext context, IConfiguration configuration) : I
         );
 
         return new JwtSecurityTokenHandler().WriteToken(tokenDesciptor);
+    }
+    public async Task<TokenResponseDto?> RefreshTokensAsync(RefreshTokenRequestDto request)
+    {
+        var user = await ValidateRefreshTokenAsync(request.UserId, request.RefreshToken);
+        if (user is null)
+        {
+            return null; // Invalid refresh token
+        }
+        return await CreateTokenResponseDto(user);
+    }
+
+    private async Task<User?> ValidateRefreshTokenAsync(Guid userId, string refreshToken)
+    {
+        var user = await context.Users.FindAsync(userId);
+        if (user is null || user.RefreshToken != refreshToken || user.RefreshTokenExpiryTime <= DateTime.Now)
+        {
+            return null;
+        }
+
+        return user;
+    }
+
+    private string GenerateRefreshToken()
+    {
+        var randomNumber = new byte[32];
+        using var rng = RandomNumberGenerator.Create();
+        rng.GetBytes(randomNumber);
+        return Convert.ToBase64String(randomNumber);
+    }
+
+
+    private async Task<string> GenerateAndSaveRefreshToken(User user)
+    {
+        var refreshToken = GenerateRefreshToken();
+        user.RefreshToken = refreshToken;
+        user.RefreshTokenExpiryTime = DateTime.Now.AddDays(7);
+        context.Users.Update(user);
+        await context.SaveChangesAsync();
+        return refreshToken;
     }
 }
